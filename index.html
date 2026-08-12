@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Weather</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#0a0e14;color:#e6ebf2;overflow:hidden;}
+  #app{display:flex;flex-direction:column;height:100%;}
+  /* header */
+  #head{padding:calc(env(safe-area-inset-top) + 12px) 16px 10px;display:flex;align-items:center;gap:10px;background:linear-gradient(180deg,#141b2a,#0f1420);border-bottom:1px solid rgba(255,255,255,.06);z-index:10;}
+  #place{flex:1;min-width:0;}
+  #place .name{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  #place .sub{font-size:11px;color:#8b96a8;}
+  #head button{background:rgba(255,255,255,.08);border:none;color:#e6ebf2;padding:9px 12px;border-radius:10px;font-size:13px;font-weight:500;cursor:pointer;flex-shrink:0;}
+  #head button:active{background:rgba(255,255,255,.18);}
+  #searchwrap{display:none;flex:1;}
+  #searchwrap.show{display:flex;gap:6px;}
+  #searchwrap input{flex:1;background:rgba(255,255,255,.1);border:none;color:#fff;padding:9px 12px;border-radius:10px;font-size:14px;outline:none;}
+  #results{position:absolute;top:calc(env(safe-area-inset-top) + 58px);left:16px;right:16px;background:#141b2a;border:1px solid rgba(255,255,255,.1);border-radius:12px;overflow:hidden;z-index:50;display:none;}
+  #results div{padding:12px 14px;font-size:14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.05);}
+  #results div:active{background:rgba(255,255,255,.08);}
+  /* content */
+  #content{flex:1;overflow-y:auto;position:relative;}
+  .view{display:none;padding:16px;padding-bottom:90px;}
+  .view.active{display:block;}
+  #view-radar.active{display:block;padding:0;}
+  /* tabs */
+  #tabs{display:flex;background:rgba(16,22,34,.96);backdrop-filter:blur(12px);border-top:1px solid rgba(255,255,255,.08);padding:8px 6px calc(env(safe-area-inset-bottom) + 8px);z-index:20;}
+  .tab{flex:1;text-align:center;padding:6px 0;color:#6b7688;font-size:10px;font-weight:600;cursor:pointer;letter-spacing:.3px;}
+  .tab .ic{font-size:20px;display:block;margin-bottom:3px;line-height:1;}
+  .tab.active{color:#2d7dff;}
+  /* current */
+  .now{text-align:center;padding:20px 0 8px;}
+  .now .temp{font-size:78px;font-weight:200;line-height:1;}
+  .now .cond{font-size:17px;color:#c3cbd8;margin-top:4px;}
+  .now .hl{font-size:14px;color:#8b96a8;margin-top:6px;}
+  .now .feels{font-size:13px;color:#8b96a8;margin-top:2px;}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px;}
+  .card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:14px;}
+  .card .lbl{font-size:11px;color:#8b96a8;text-transform:uppercase;letter-spacing:.5px;}
+  .card .val{font-size:24px;font-weight:500;margin-top:5px;}
+  .card .x{font-size:12px;color:#8b96a8;margin-top:2px;}
+  .sec-title{font-size:12px;color:#8b96a8;text-transform:uppercase;letter-spacing:.6px;margin:22px 4px 10px;font-weight:600;}
+  /* hourly */
+  .hscroll{display:flex;gap:8px;overflow-x:auto;padding:4px 0 8px;-webkit-overflow-scrolling:touch;}
+  .hr{flex-shrink:0;width:62px;text-align:center;background:rgba(255,255,255,.05);border-radius:12px;padding:12px 6px;}
+  .hr .h{font-size:12px;color:#8b96a8;}
+  .hr .i{font-size:22px;margin:6px 0;}
+  .hr .t{font-size:15px;font-weight:600;}
+  .hr .p{font-size:10px;color:#2d7dff;margin-top:3px;min-height:12px;}
+  /* daily */
+  .day{display:flex;align-items:center;padding:12px 4px;border-bottom:1px solid rgba(255,255,255,.06);}
+  .day .dn{width:52px;font-size:14px;font-weight:500;}
+  .day .di{width:38px;text-align:center;font-size:20px;}
+  .day .dp{width:42px;font-size:11px;color:#2d7dff;}
+  .day .drange{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;}
+  .day .lo{color:#8b96a8;width:30px;text-align:right;}
+  .day .hi{width:30px;}
+  .bararea{flex:1;height:5px;background:rgba(255,255,255,.1);border-radius:3px;position:relative;}
+  .barfill{position:absolute;height:100%;border-radius:3px;background:linear-gradient(90deg,#3ee6c4,#ffe23e,#ff8c1a);}
+  /* radar */
+  #map{position:absolute;inset:0;background:#0a0e14;}
+  .radar-ctrl{position:absolute;bottom:16px;left:12px;right:12px;background:rgba(16,22,34,.92);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:12px 14px;z-index:1000;}
+  .radar-ctrl .row{display:flex;align-items:center;gap:12px;margin-bottom:8px;}
+  #playbtn{width:40px;height:40px;border-radius:50%;border:none;background:#2d7dff;color:#fff;font-size:16px;cursor:pointer;flex-shrink:0;}
+  #rtime{font-size:13px;font-weight:600;flex:1;}
+  #rtime .rs{font-size:10px;font-weight:400;color:#8b96a8;display:block;}
+  #rslider{width:100%;-webkit-appearance:none;height:5px;border-radius:3px;background:rgba(255,255,255,.15);}
+  #rslider::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:#2d7dff;}
+  .radar-legend{position:absolute;top:12px;right:12px;background:rgba(16,22,34,.9);border-radius:10px;padding:7px 9px;font-size:9px;z-index:1000;}
+  .radar-legend .b{width:80px;height:7px;border-radius:4px;margin:3px 0;background:linear-gradient(90deg,#1fa2ff,#3ee66b,#ffe23e,#ff8c1a,#ff2e2e,#c724ff);}
+  .radar-legend .l{display:flex;justify-content:space-between;}
+  /* alerts */
+  .alert-card{border-radius:14px;padding:14px;margin-bottom:10px;cursor:pointer;color:#fff;}
+  .alert-card .ae{font-size:15px;font-weight:600;}
+  .alert-card .ah{font-size:12px;opacity:.92;margin-top:3px;}
+  .alert-card .ax{font-size:11px;opacity:.8;margin-top:6px;}
+  .sev-extreme{background:#8b1a8b;}.sev-severe{background:#c0392b;}.sev-moderate{background:#d68910;}.sev-minor{background:#5d8a2f;}
+  .empty{text-align:center;color:#6b7688;padding:60px 20px;font-size:14px;}
+  .empty .ei{font-size:40px;margin-bottom:12px;}
+  .badge{position:absolute;top:6px;right:10px;background:#ff2e2e;color:#fff;font-size:10px;font-weight:700;min-width:16px;height:16px;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:0 4px;}
+  /* sheet */
+  #sheet{position:absolute;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-end;z-index:3000;}
+  #sheet.show{display:flex;}
+  #sheetinner{background:#111624;width:100%;max-height:84%;border-radius:18px 18px 0 0;padding:18px;overflow-y:auto;}
+  #sheetinner .close{float:right;background:rgba(255,255,255,.1);border:none;color:#e6ebf2;width:30px;height:30px;border-radius:50%;font-size:15px;cursor:pointer;}
+  #sheetinner h2{font-size:18px;margin-bottom:4px;padding-right:36px;}
+  #sheetinner .meta{font-size:12px;color:#8b96a8;margin:8px 0 12px;}
+  #sheetinner .body{font-size:13px;line-height:1.55;white-space:pre-wrap;color:#c3cbd8;}
+  #sheetinner .tag{display:inline-block;padding:3px 9px;border-radius:7px;font-size:11px;font-weight:600;margin:0 6px 8px 0;}
+  .toast{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);background:rgba(20,26,38,.96);padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:4000;white-space:nowrap;}
+  .toast.show{opacity:1;}
+  .loc-dot{width:16px;height:16px;background:#2d7dff;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 6px rgba(45,125,255,.25);}
+  .leaflet-container{background:#0a0e14;}
+  .spin{text-align:center;padding:60px;color:#6b7688;}
+  /* trip */
+  .trip-form{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:14px;}
+  .trip-field{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.06);border-radius:10px;padding:0 12px;margin-bottom:2px;}
+  .trip-field .tf-ic{font-size:12px;}
+  .trip-field input{flex:1;background:none;border:none;color:#fff;padding:12px 0;font-size:15px;outline:none;}
+  .tf-use{font-size:11px;color:#2d7dff;cursor:pointer;white-space:nowrap;}
+  .trip-res{background:#141b2a;border-radius:10px;overflow:hidden;margin-bottom:8px;}
+  .trip-res:empty{display:none;}
+  .trip-res div{padding:10px 14px;font-size:13px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.05);}
+  .trip-res div:active{background:rgba(255,255,255,.08);}
+  .trip-row{display:flex;gap:10px;margin:10px 0;}
+  .trip-row>div{flex:1;}
+  .tf-lbl{font-size:11px;color:#8b96a8;display:block;margin-bottom:4px;}
+  .trip-row select{width:100%;background:rgba(255,255,255,.08);border:none;color:#e6ebf2;padding:11px;border-radius:10px;font-size:14px;}
+  #tripGo{width:100%;background:#2d7dff;border:none;color:#fff;padding:14px;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;margin-top:4px;}
+  #tripGo:active{opacity:.85;}
+  #tripGo:disabled{opacity:.5;}
+  .trip-summary{display:flex;gap:14px;justify-content:center;background:rgba(255,255,255,.05);border-radius:12px;padding:12px;margin:16px 0 10px;}
+  .trip-summary .ts{text-align:center;}
+  .trip-summary .ts .v{font-size:20px;font-weight:600;}
+  .trip-summary .ts .l{font-size:10px;color:#8b96a8;text-transform:uppercase;letter-spacing:.5px;}
+  .stop{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:13px;margin-bottom:9px;position:relative;}
+  .stop .snum{width:26px;height:26px;border-radius:50%;background:#2d7dff;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+  .stop.start .snum{background:#3ee66b;}.stop.end .snum{background:#ff2e2e;}
+  .stop .sinfo{flex:1;min-width:0;}
+  .stop .sname{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .stop .seta{font-size:11px;color:#8b96a8;margin-top:2px;}
+  .stop .sicon{font-size:26px;}
+  .stop .stemp{text-align:right;}
+  .stop .stemp .st{font-size:19px;font-weight:600;}
+  .stop .stemp .sp{font-size:11px;color:#2d7dff;}
+  .stop .swarn{position:absolute;top:-6px;right:-4px;font-size:15px;}
+  .trip-note{font-size:11px;color:#6b7688;text-align:center;margin:12px 4px;line-height:1.5;}
+  /* alert settings */
+  .set-row{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.07);}
+  .set-row .sl{flex:1;padding-right:12px;}
+  .set-row .sl .t{font-size:14px;font-weight:500;}
+  .set-row .sl .d{font-size:11px;color:#8b96a8;margin-top:3px;line-height:1.4;}
+  .toggle{width:46px;height:28px;border-radius:14px;background:rgba(255,255,255,.15);position:relative;cursor:pointer;flex-shrink:0;transition:background .2s;}
+  .toggle.on{background:#2d7dff;}
+  .toggle .knob{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s;}
+  .toggle.on .knob{left:21px;}
+  .set-status{font-size:12px;padding:10px 12px;border-radius:10px;margin-top:14px;text-align:center;}
+  .set-status.ok{background:rgba(93,138,47,.25);color:#a8e063;}
+  .set-status.warn{background:rgba(214,137,16,.2);color:#ffc65c;}
+  .set-poll{font-size:11px;color:#6b7688;text-align:center;margin-top:12px;}
+  #testAlert{width:100%;background:rgba(255,255,255,.08);border:none;color:#e6ebf2;padding:12px;border-radius:10px;font-size:13px;margin-top:12px;cursor:pointer;}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="head">
+    <div id="place">
+      <div class="name" id="placeName">Weather</div>
+      <div class="sub" id="placeSub">Tap locate or search</div>
+    </div>
+    <div id="searchwrap">
+      <input id="searchInput" placeholder="Search city…" autocomplete="off">
+      <button id="searchCancel">✕</button>
+    </div>
+    <button id="searchBtn">🔍</button>
+    <button id="alertSetBtn">🔔</button>
+    <button id="locBtn">◎</button>
+  </div>
+  <div id="results"></div>
+
+  <div id="content">
+    <div class="view active" id="view-now"><div class="spin">Locating…</div></div>
+    <div class="view" id="view-hourly"></div>
+    <div class="view" id="view-daily"></div>
+    <div class="view" id="view-radar">
+      <div id="map"></div>
+      <div class="radar-legend"><div>Precip</div><div class="b"></div><div class="l"><span>light</span><span>heavy</span></div></div>
+      <div class="radar-ctrl">
+        <div class="row">
+          <button id="playbtn">▶</button>
+          <div id="rtime">Loading…<span class="rs" id="rkind">radar</span></div>
+        </div>
+        <input type="range" id="rslider" min="0" max="0" value="0">
+      </div>
+    </div>
+    <div class="view" id="view-trip">
+      <div class="sec-title">Plan a Road Trip</div>
+      <div class="trip-form">
+        <div class="trip-field"><span class="tf-ic">🟢</span><input id="tripFrom" placeholder="Start (city)" autocomplete="off"><span class="tf-use" id="tripUseLoc">use my location</span></div>
+        <div id="tripFromRes" class="trip-res"></div>
+        <div class="trip-field"><span class="tf-ic">🔴</span><input id="tripTo" placeholder="Destination (city)" autocomplete="off"></div>
+        <div id="tripToRes" class="trip-res"></div>
+        <div class="trip-row">
+          <div><label class="tf-lbl">Depart</label><select id="tripDepart"></select></div>
+          <div><label class="tf-lbl">Stops</label><select id="tripStops"><option value="3">3</option><option value="5" selected>5</option><option value="7">7</option><option value="9">9</option></select></div>
+        </div>
+        <button id="tripGo">Plan Trip →</button>
+      </div>
+      <div id="tripResult"></div>
+    </div>
+    <div class="view" id="view-alerts"><div class="empty"><div class="ei">✓</div>Tap locate to check alerts</div></div>
+  </div>
+
+  <div id="tabs">
+    <div class="tab active" data-v="now"><span class="ic">☀</span>Now</div>
+    <div class="tab" data-v="hourly"><span class="ic">🕐</span>Hourly</div>
+    <div class="tab" data-v="daily"><span class="ic">📅</span>Daily</div>
+    <div class="tab" data-v="radar"><span class="ic">🌧</span>Radar</div>
+    <div class="tab" data-v="trip"><span class="ic">🚗</span>Trip</div>
+    <div class="tab" data-v="alerts" style="position:relative;"><span class="ic">⚠</span>Alerts<span class="badge" id="alertBadge" style="display:none;">0</span></div>
+  </div>
+</div>
+
+<div id="sheet"><div id="sheetinner"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ---------- state ---------- */
+let loc=null, curName='', mapInited=false, unit='F';
+const $=id=>document.getElementById(id);
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200);}
+
+/* ---------- weather codes ---------- */
+const WMO={0:['Clear','☀'],1:['Mainly clear','🌤'],2:['Partly cloudy','⛅'],3:['Overcast','☁'],
+45:['Fog','🌫'],48:['Rime fog','🌫'],51:['Light drizzle','🌦'],53:['Drizzle','🌦'],55:['Heavy drizzle','🌦'],
+56:['Freezing drizzle','🌧'],57:['Freezing drizzle','🌧'],61:['Light rain','🌧'],63:['Rain','🌧'],65:['Heavy rain','🌧'],
+66:['Freezing rain','🌧'],67:['Freezing rain','🌧'],71:['Light snow','🌨'],73:['Snow','🌨'],75:['Heavy snow','❄'],
+77:['Snow grains','🌨'],80:['Rain showers','🌦'],81:['Rain showers','🌧'],82:['Violent showers','⛈'],
+85:['Snow showers','🌨'],86:['Snow showers','🌨'],95:['Thunderstorm','⛈'],96:['Thunderstorm+hail','⛈'],99:['Thunderstorm+hail','⛈']};
+const wmo=c=>WMO[c]||['—','·'];
+const cvt=c=>unit==='F'?Math.round(c*9/5+32):Math.round(c);
+const U=()=>'°'+unit;
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');
+  const v=t.dataset.v; $('view-'+v).classList.add('active');
+  if(v==='radar'){ initMap(); setTimeout(()=>map.invalidateSize(),100); }
+});
+
+/* ---------- geolocation ---------- */
+$('locBtn').onclick=locate;
+function locate(){
+  if(!navigator.geolocation){toast('No geolocation');return;}
+  toast('Locating…');
+  navigator.geolocation.getCurrentPosition(p=>{
+    setLocation(p.coords.latitude,p.coords.longitude,null);
+    reverseGeo(p.coords.latitude,p.coords.longitude);
+  },()=>toast('Location denied'),{enableHighAccuracy:true,timeout:10000});
+}
+async function reverseGeo(lat,lon){
+  try{
+    const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m`);
+    // use BigDataCloud for name (free, no key)
+    const g=await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}`).then(r=>r.json());
+    curName=g.city||g.locality||g.principalSubdivision||'Current Location';
+    $('placeName').textContent=curName;
+    $('placeSub').textContent=(g.principalSubdivision||'')+(g.countryCode?', '+g.countryCode:'');
+  }catch(e){}
+}
+function setLocation(lat,lon,name){
+  loc={lat,lon};
+  if(name){curName=name;$('placeName').textContent=name;}
+  loadWeather(); loadAlerts(); if(mapInited) centerMap();
+}
+
+/* ---------- search ---------- */
+$('searchBtn').onclick=()=>{$('searchwrap').classList.add('show');$('searchBtn').style.display='none';$('place').style.display='none';$('searchInput').focus();};
+$('searchCancel').onclick=()=>{$('searchwrap').classList.remove('show');$('searchBtn').style.display='';$('place').style.display='';$('results').style.display='none';$('searchInput').value='';};
+let sTimer;
+$('searchInput').oninput=e=>{
+  clearTimeout(sTimer);
+  const q=e.target.value.trim();
+  if(q.length<2){$('results').style.display='none';return;}
+  sTimer=setTimeout(async()=>{
+    try{
+      const d=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6`).then(r=>r.json());
+      const res=$('results'); res.innerHTML='';
+      if(!d.results){res.style.display='none';return;}
+      d.results.forEach(r=>{
+        const div=document.createElement('div');
+        div.textContent=`${r.name}, ${r.admin1||''} ${r.country_code||''}`;
+        div.onclick=()=>{
+          $('placeSub').textContent=`${r.admin1||''}${r.country_code?', '+r.country_code:''}`;
+          setLocation(r.latitude,r.longitude,r.name);
+          $('searchCancel').click();
+        };
+        res.appendChild(div);
+      });
+      res.style.display='block';
+    }catch(e){}
+  },300);
+};
+
+/* ---------- weather data ---------- */
+async function loadWeather(){
+  if(!loc)return;
+  $('view-now').innerHTML='<div class="spin">Loading…</div>';
+  try{
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}`
+      +`&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m,pressure_msl,precipitation`
+      +`&hourly=temperature_2m,weather_code,precipitation_probability`
+      +`&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,wind_speed_10m_max,uv_index_max`
+      +`&timezone=auto&forecast_days=7&wind_speed_unit=mph`;
+    const d=await fetch(u).then(r=>r.json());
+    renderNow(d); renderHourly(d); renderDaily(d);
+  }catch(e){ $('view-now').innerHTML='<div class="empty">Failed to load weather</div>'; }
+}
+
+function renderNow(d){
+  const c=d.current, [cond,ic]=wmo(c.weather_code);
+  const dmax=d.daily.temperature_2m_max[0], dmin=d.daily.temperature_2m_min[0];
+  $('view-now').innerHTML=`
+    <div class="now">
+      <div style="font-size:44px;">${ic}</div>
+      <div class="temp">${cvt(c.temperature_2m)}${U()}</div>
+      <div class="cond">${cond}</div>
+      <div class="hl">H:${cvt(dmax)}° L:${cvt(dmin)}°</div>
+      <div class="feels">Feels like ${cvt(c.apparent_temperature)}${U()}</div>
+    </div>
+    <div class="grid">
+      <div class="card"><div class="lbl">Precip Now</div><div class="val">${c.precipitation} mm</div><div class="x">${d.daily.precipitation_probability_max[0]}% today</div></div>
+      <div class="card"><div class="lbl">Humidity</div><div class="val">${c.relative_humidity_2m}%</div></div>
+      <div class="card"><div class="lbl">Wind</div><div class="val">${Math.round(c.wind_speed_10m)}<span style="font-size:13px;"> mph</span></div><div class="x">${windDir(c.wind_direction_10m)}</div></div>
+      <div class="card"><div class="lbl">Pressure</div><div class="val">${Math.round(c.pressure_msl)}<span style="font-size:13px;"> hPa</span></div></div>
+      <div class="card"><div class="lbl">UV Index</div><div class="val">${Math.round(d.daily.uv_index_max[0])}</div><div class="x">${uvLabel(d.daily.uv_index_max[0])}</div></div>
+      <div class="card"><div class="lbl">Sun</div><div class="val" style="font-size:16px;">↑${fmtT(d.daily.sunrise[0])}</div><div class="x">↓${fmtT(d.daily.sunset[0])}</div></div>
+    </div>
+    <div style="text-align:center;margin-top:20px;"><button id="unitBtn" style="background:rgba(255,255,255,.08);border:none;color:#8b96a8;padding:8px 18px;border-radius:20px;font-size:13px;cursor:pointer;">Switch to °${unit==='F'?'C':'F'}</button></div>`;
+  $('unitBtn').onclick=()=>{unit=unit==='F'?'C':'F';loadWeather();};
+}
+function windDir(d){const dirs=['N','NE','E','SE','S','SW','W','NW'];return dirs[Math.round(d/45)%8];}
+function uvLabel(u){u=Math.round(u);if(u<=2)return'Low';if(u<=5)return'Moderate';if(u<=7)return'High';if(u<=10)return'Very high';return'Extreme';}
+function fmtT(iso){return new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}
+
+function renderHourly(d){
+  const now=new Date(), h=d.hourly;
+  let start=h.time.findIndex(t=>new Date(t)>=now); if(start<0)start=0;
+  let html='<div class="sec-title">Next 24 Hours</div><div class="hscroll">';
+  for(let i=start;i<start+24&&i<h.time.length;i++){
+    const [,ic]=wmo(h.weather_code[i]);
+    const hr=new Date(h.time[i]).toLocaleTimeString([],{hour:'numeric'});
+    const pp=h.precipitation_probability[i];
+    html+=`<div class="hr"><div class="h">${i===start?'Now':hr}</div><div class="i">${ic}</div><div class="t">${cvt(h.temperature_2m[i])}°</div><div class="p">${pp>10?'💧'+pp+'%':''}</div></div>`;
+  }
+  html+='</div>';
+  // simple temp line
+  $('view-hourly').innerHTML=html+'<div class="sec-title">Temperature Trend</div><canvas id="tchart" width="340" height="120" style="width:100%;"></canvas>';
+  drawChart(d,start);
+}
+function drawChart(d,start){
+  const cv=$('tchart');if(!cv)return;const ctx=cv.getContext('2d');
+  const W=cv.width,H=cv.height,pad=20;
+  const temps=[];for(let i=start;i<start+24&&i<d.hourly.time.length;i++)temps.push(cvt(d.hourly.temperature_2m[i]));
+  const mn=Math.min(...temps),mx=Math.max(...temps),rng=mx-mn||1;
+  ctx.clearRect(0,0,W,H);
+  ctx.beginPath();ctx.strokeStyle='#2d7dff';ctx.lineWidth=2;
+  temps.forEach((t,i)=>{const x=pad+i*(W-2*pad)/(temps.length-1);const y=H-pad-(t-mn)/rng*(H-2*pad);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.stroke();
+  ctx.fillStyle='#8b96a8';ctx.font='10px sans-serif';
+  ctx.fillText(mx+'°',2,pad);ctx.fillText(mn+'°',2,H-6);
+}
+
+function renderDaily(d){
+  const dd=d.daily;
+  const allmax=Math.max(...dd.temperature_2m_max),allmin=Math.min(...dd.temperature_2m_min),grng=allmax-allmin||1;
+  let html='<div class="sec-title">7-Day Forecast</div>';
+  dd.time.forEach((t,i)=>{
+    const [,ic]=wmo(dd.weather_code[i]);
+    const dn=i===0?'Today':new Date(t).toLocaleDateString([],{weekday:'short'});
+    const hi=cvt(dd.temperature_2m_max[i]),lo=cvt(dd.temperature_2m_min[i]);
+    const pp=dd.precipitation_probability_max[i];
+    const left=(dd.temperature_2m_min[i]-allmin)/grng*100;
+    const width=(dd.temperature_2m_max[i]-dd.temperature_2m_min[i])/grng*100;
+    html+=`<div class="day"><div class="dn">${dn}</div><div class="di">${ic}</div><div class="dp">${pp>10?'💧'+pp+'%':''}</div>
+      <div class="drange"><span class="lo">${lo}°</span><div class="bararea"><div class="barfill" style="left:${left}%;width:${width}%;"></div></div><span class="hi">${hi}°</span></div></div>`;
+  });
+  $('view-daily').innerHTML=html;
+}
+
+/* ---------- alerts (NWS, US) ---------- */
+let alerts=[];
+async function loadAlerts(){
+  if(!loc)return;
+  try{
+    const d=await fetch(`https://api.weather.gov/alerts/active?point=${loc.lat},${loc.lon}`,{headers:{'Accept':'application/geo+json'}}).then(r=>r.json());
+    alerts=d.features||[]; renderAlerts();
+    if(typeof checkLocationAlerts==='function')checkLocationAlerts();
+  }catch(e){ alerts=[]; renderAlerts(true); }
+}
+function sevClass(s){s=(s||'').toLowerCase();if(s==='extreme')return'sev-extreme';if(s==='severe')return'sev-severe';if(s==='moderate')return'sev-moderate';return'sev-minor';}
+function renderAlerts(err){
+  const b=$('alertBadge');
+  if(alerts.length){b.style.display='flex';b.textContent=alerts.length;}else b.style.display='none';
+  const v=$('view-alerts');
+  if(err){v.innerHTML='<div class="empty"><div class="ei">🌐</div>Alerts available in the US only<br>(via National Weather Service)</div>';return;}
+  if(!alerts.length){v.innerHTML='<div class="empty"><div class="ei">✓</div>No active alerts for this area</div>';return;}
+  v.innerHTML='';
+  alerts.forEach(a=>{
+    const p=a.properties;
+    const exp=p.expires?new Date(p.expires).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'';
+    const el=document.createElement('div');
+    el.className='alert-card '+sevClass(p.severity);
+    el.innerHTML=`<div class="ae">${p.event}</div><div class="ah">${p.headline||''}</div><div class="ax">${p.areaDesc||''} · until ${exp}</div>`;
+    el.onclick=()=>openSheet(a);
+    v.appendChild(el);
+  });
+}
+function openSheet(a){
+  const p=a.properties, s=$('sheetinner');
+  const exp=p.expires?new Date(p.expires).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'—';
+  s.innerHTML=`<button class="close" onclick="closeSheet()">✕</button>
+    <span class="tag ${sevClass(p.severity)}">${p.severity||'—'}</span>
+    <span class="tag" style="background:rgba(255,255,255,.1);color:#c3cbd8;">${p.certainty||''}</span>
+    <h2>${p.event}</h2>
+    <div class="meta">${p.areaDesc||''}<br>Expires ${exp}</div>
+    <div class="body">${(p.description||'No details.').trim()}${p.instruction?'\n\nINSTRUCTIONS:\n'+p.instruction.trim():''}</div>`;
+  $('sheet').classList.add('show');
+}
+function closeSheet(){$('sheet').classList.remove('show');}
+$('sheet').onclick=e=>{if(e.target.id==='sheet')closeSheet();};
+
+/* ---------- radar ---------- */
+let map,frames=[],radarLayers={},ridx=0,playing=false,ptimer=null,userMarker=null;
+function initMap(){
+  if(mapInited)return; mapInited=true;
+  map=L.map('map',{zoomControl:false,attributionControl:false}).setView(loc?[loc.lat,loc.lon]:[39.5,-98.35],loc?8:5);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}).addTo(map);
+  if(loc)centerMap();
+  loadRadar();
+}
+function centerMap(){
+  if(!map||!loc)return;
+  map.setView([loc.lat,loc.lon],8);
+  if(userMarker)map.removeLayer(userMarker);
+  userMarker=L.marker([loc.lat,loc.lon],{icon:L.divIcon({className:'',html:'<div class="loc-dot"></div>',iconSize:[16,16]})}).addTo(map);
+}
+async function loadRadar(){
+  try{
+    const d=await fetch('https://api.rainviewer.com/public/weather-maps.json').then(r=>r.json());
+    const past=(d.radar.past||[]).map(f=>({...f,kind:'past'}));
+    const fc=(d.radar.nowcast||[]).map(f=>({...f,kind:'forecast'}));
+    frames=[...past,...fc]; window.RVH=d.host;
+    $('rslider').max=frames.length-1; ridx=past.length-1; $('rslider').value=ridx;
+    showFrame(ridx); frames.forEach((_,i)=>getLayer(i)); playR();
+  }catch(e){}
+}
+function getLayer(i){if(radarLayers[i])return radarLayers[i];const l=L.tileLayer(`${window.RVH}${frames[i].path}/256/{z}/{x}/{y}/4/1_1.png`,{opacity:0,tileSize:256,zIndex:400});l.addTo(map);radarLayers[i]=l;return l;}
+function showFrame(i){frames.forEach((_,j)=>radarLayers[j]&&radarLayers[j].setOpacity(0));getLayer(i).setOpacity(.75);const f=frames[i];$('rtime').childNodes[0].nodeValue=new Date(f.time*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',weekday:'short'});const k=$('rkind');k.textContent=f.kind==='forecast'?'FORECAST':'radar';k.style.color=f.kind==='forecast'?'#ffb43e':'#8b96a8';}
+$('rslider').oninput=()=>{ridx=+$('rslider').value;showFrame(ridx);pauseR();};
+function playR(){playing=true;$('playbtn').textContent='❚❚';clearInterval(ptimer);ptimer=setInterval(()=>{ridx=(ridx+1)%frames.length;$('rslider').value=ridx;showFrame(ridx);},500);}
+function pauseR(){playing=false;$('playbtn').textContent='▶';clearInterval(ptimer);}
+$('playbtn').onclick=()=>playing?pauseR():playR();
+
+/* ---------- road trip ---------- */
+let tripFrom=null,tripTo=null;
+// populate depart-time dropdown (now + next 47 hours, since forecast/routing timing works best within range)
+(function(){
+  const sel=$('tripDepart'); const now=new Date();
+  for(let i=0;i<48;i++){
+    const t=new Date(now.getTime()+i*3600000);
+    const o=document.createElement('option'); o.value=t.toISOString();
+    o.textContent=i===0?'Now':t.toLocaleString([],{weekday:'short',hour:'numeric'});
+    sel.appendChild(o);
+  }
+})();
+$('tripUseLoc').onclick=()=>{
+  if(!loc){toast('Locate first');return;}
+  tripFrom={lat:loc.lat,lon:loc.lon,name:curName||'My Location'};
+  $('tripFrom').value=tripFrom.name; $('tripFromRes').innerHTML='';
+};
+function tripSearch(inputId,resId,setter){
+  let t;
+  $(inputId).oninput=e=>{
+    clearTimeout(t); const q=e.target.value.trim();
+    if(q.length<2){$(resId).innerHTML='';return;}
+    t=setTimeout(async()=>{
+      try{
+        const d=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5`).then(r=>r.json());
+        const box=$(resId); box.innerHTML='';
+        (d.results||[]).forEach(r=>{
+          const div=document.createElement('div');
+          div.textContent=`${r.name}, ${r.admin1||''} ${r.country_code||''}`;
+          div.onclick=()=>{ setter({lat:r.latitude,lon:r.longitude,name:r.name}); $(inputId).value=r.name; box.innerHTML=''; };
+          box.appendChild(div);
+        });
+      }catch(e){}
+    },300);
+  };
+}
+tripSearch('tripFrom','tripFromRes',v=>tripFrom=v);
+tripSearch('tripTo','tripToRes',v=>tripTo=v);
+
+$('tripGo').onclick=planTrip;
+async function planTrip(){
+  if(!tripFrom||!tripTo){toast('Pick start and destination');return;}
+  const btn=$('tripGo'); btn.disabled=true; btn.textContent='Planning…';
+  $('tripResult').innerHTML='<div class="spin">Routing…</div>';
+  try{
+    // OSRM route (lon,lat order)
+    const url=`https://router.project-osrm.org/route/v1/driving/${tripFrom.lon},${tripFrom.lat};${tripTo.lon},${tripTo.lat}?overview=full&geometries=geojson`;
+    const r=await fetch(url).then(x=>x.json());
+    if(!r.routes||!r.routes.length){throw new Error('no route');}
+    const route=r.routes[0];
+    const coords=route.geometry.coordinates; // [lon,lat]
+    const totalDist=route.distance/1000, totalDur=route.duration; // m->km, seconds
+    const nStops=+$('tripStops').value;
+    const departISO=$('tripDepart').value;
+    const departTime=new Date(departISO).getTime();
+    // sample evenly along the coordinate array (0 -> start, last -> dest, plus intermediate)
+    const stops=[];
+    for(let i=0;i<=nStops+1;i++){
+      const frac=i/(nStops+1);
+      const ci=Math.min(coords.length-1,Math.round(frac*(coords.length-1)));
+      const [lon,lat]=coords[ci];
+      const eta=departTime+frac*totalDur*1000;
+      stops.push({lat,lon,frac,eta,dist:frac*totalDist});
+    }
+    // name + forecast each stop
+    await Promise.all(stops.map(async(s,i)=>{
+      s.name = i===0?tripFrom.name : i===stops.length-1?tripTo.name : await placeName(s.lat,s.lon);
+      s.wx = await stopForecast(s.lat,s.lon,s.eta);
+    }));
+    renderTrip(stops,totalDist,totalDur);
+  }catch(e){
+    $('tripResult').innerHTML='<div class="empty"><div class="ei">⚠</div>Could not plan route.<br>Try different cities (driving routes only).</div>';
+  }
+  btn.disabled=false; btn.textContent='Plan Trip →';
+}
+async function placeName(lat,lon){
+  try{
+    const g=await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}`).then(r=>r.json());
+    return g.city||g.locality||g.principalSubdivision||`${lat.toFixed(1)},${lon.toFixed(1)}`;
+  }catch(e){return `${lat.toFixed(1)},${lon.toFixed(1)}`;}
+}
+async function stopForecast(lat,lon,etaMs){
+  try{
+    const d=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,weather_code,precipitation_probability&timezone=auto&forecast_days=3`).then(r=>r.json());
+    // find hourly index closest to ETA
+    const times=d.hourly.time.map(t=>new Date(t).getTime());
+    let best=0,bd=Infinity;
+    times.forEach((t,i)=>{const diff=Math.abs(t-etaMs);if(diff<bd){bd=diff;best=i;}});
+    return {temp:d.hourly.temperature_2m[best],code:d.hourly.weather_code[best],pp:d.hourly.precipitation_probability[best],inRange:bd<12*3600000};
+  }catch(e){return null;}
+}
+function hazIcon(code,pp){
+  if([95,96,99].includes(code))return'⛈';
+  if([65,67,82].includes(code)||pp>=70)return'🌧';
+  if([71,73,75,77,85,86].includes(code))return'❄';
+  if([45,48].includes(code))return'🌫';
+  return'';
+}
+function renderTrip(stops,distKm,durSec){
+  lastTripStops=stops; // enable route alert monitoring
+  const miles=Math.round(distKm*0.621371);
+  const hrs=Math.floor(durSec/3600), mins=Math.round((durSec%3600)/60);
+  let html=`<div class="trip-summary">
+    <div class="ts"><div class="v">${miles}<span style="font-size:12px;"> mi</span></div><div class="l">Distance</div></div>
+    <div class="ts"><div class="v">${hrs}h ${mins}m</div><div class="l">Drive time</div></div>
+    <div class="ts"><div class="v">${stops.length}</div><div class="l">Stops</div></div>
+  </div>`;
+  stops.forEach((s,i)=>{
+    const cls=i===0?'start':i===stops.length-1?'end':'';
+    const num=i===0?'A':i===stops.length-1?'B':i;
+    const eta=new Date(s.eta).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+    let wx='<div class="stemp"><div class="st">—</div></div>', ic='·', warn='';
+    if(s.wx){
+      const [cond,icon]=wmo(s.wx.code); ic=icon;
+      wx=`<div class="stemp"><div class="st">${cvt(s.wx.temp)}°</div><div class="sp">${s.wx.pp>10?'💧'+s.wx.pp+'%':''}</div></div>`;
+      const h=hazIcon(s.wx.code,s.wx.pp); if(h)warn=`<span class="swarn">${h}</span>`;
+    }
+    html+=`<div class="stop ${cls}"><div class="snum">${num}</div>
+      <div class="sinfo"><div class="sname">${s.name}</div><div class="seta">${i===0?'Depart':'ETA'} ${eta} · ${Math.round(s.dist*0.621371)} mi</div></div>
+      <div class="sicon">${ic}</div>${wx}${warn}</div>`;
+  });
+  html+=`<div class="trip-note">Weather is timed to your estimated arrival at each stop. Forecasts extend ~3 days out; stops beyond that show the nearest available hour. Uses live traffic-free driving estimates.</div>`;
+  $('tripResult').innerHTML=html;
+}
+
+/* ---------- alert system ---------- */
+const AS={ // settings, persisted
+  location:true, trip:true, sound:true, notify:false
+};
+try{ Object.assign(AS, JSON.parse(localStorage.getItem('wx_alert_set')||'{}')); }catch(e){}
+function saveAS(){ try{localStorage.setItem('wx_alert_set',JSON.stringify(AS));}catch(e){} }
+let seenAlerts={}; // id -> true, so we only notify once
+try{ seenAlerts=JSON.parse(localStorage.getItem('wx_seen')||'{}'); }catch(e){}
+function saveSeen(){ try{localStorage.setItem('wx_seen',JSON.stringify(seenAlerts));}catch(e){} }
+let lastTripStops=null; // set by renderTrip for route monitoring
+
+$('alertSetBtn').onclick=openAlertSettings;
+function openAlertSettings(){
+  const perm = ('Notification' in window) ? Notification.permission : 'unsupported';
+  const permTxt = perm==='granted'?'<div class="set-status ok">✓ Notifications enabled</div>'
+    : perm==='denied'?'<div class="set-status warn">Notifications blocked in browser settings. In-app banner + sound still work.</div>'
+    : perm==='unsupported'?'<div class="set-status warn">This browser can\'t do notifications. In-app banner + sound still work.</div>'
+    : '<div class="set-status warn">Tap "Enable notifications" to allow pop-ups.</div>';
+  const tog=(k)=>`<div class="toggle ${AS[k]?'on':''}" data-k="${k}"><div class="knob"></div></div>`;
+  $('sheetinner').innerHTML=`<button class="close" onclick="closeSheet()">✕</button>
+    <h2>🔔 Alert Settings</h2>
+    <div class="meta">Get notified about severe weather while the app is open.</div>
+    <div class="set-row"><div class="sl"><div class="t">My location warnings</div><div class="d">NWS watches &amp; warnings for where you are (US)</div></div>${tog('location')}</div>
+    <div class="set-row"><div class="sl"><div class="t">Trip route hazards</div><div class="d">Storms, snow, heavy rain, or fog at any planned stop</div></div>${tog('trip')}</div>
+    <div class="set-row"><div class="sl"><div class="t">Sound</div><div class="d">Chime when an alert fires</div></div>${tog('sound')}</div>
+    <div class="set-row"><div class="sl"><div class="t">Push notifications</div><div class="d">Pop-ups even when this tab is in the background</div></div>${tog('notify')}</div>
+    ${permTxt}
+    <button id="testAlert">Test an alert</button>
+    <div class="set-poll">Checks every 3 minutes while open. True background push (app fully closed) needs a hosted server — not available in this standalone file.</div>`;
+  $('sheet').classList.add('show');
+  $('sheetinner').querySelectorAll('.toggle').forEach(t=>{
+    t.onclick=async()=>{
+      const k=t.dataset.k;
+      if(k==='notify' && !AS.notify){
+        // turning on -> request permission
+        if('Notification' in window){
+          const p=await Notification.requestPermission();
+          if(p!=='granted'){ toast('Notifications not granted'); }
+        }
+      }
+      AS[k]=!AS[k]; t.classList.toggle('on',AS[k]); saveAS();
+      openAlertSettings(); // refresh status line
+    };
+  });
+  $('testAlert').onclick=()=>fireAlert('Test Alert','This is how weather alerts will appear.','minor');
+}
+
+// central notifier
+let audioCtx=null;
+function chime(){
+  if(!AS.sound)return;
+  try{
+    audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+    [880,1180].forEach((f,i)=>{
+      const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+      o.frequency.value=f;o.type='sine';o.connect(g);g.connect(audioCtx.destination);
+      const t=audioCtx.currentTime+i*0.18;
+      g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.3,t+0.02);g.gain.exponentialRampToValueAtTime(.001,t+0.35);
+      o.start(t);o.stop(t+0.36);
+    });
+  }catch(e){}
+}
+function fireAlert(title,body,sev){
+  // in-app banner
+  showBanner(title,body,sev);
+  chime();
+  // push notification
+  if(AS.notify && 'Notification' in window && Notification.permission==='granted'){
+    try{ new Notification(title,{body,tag:title,icon:'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y="80" font-size="80">⚠</text></svg>'}); }catch(e){}
+  }
+}
+function showBanner(title,body,sev){
+  let bar=$('alertBanner');
+  if(!bar){ bar=document.createElement('div'); bar.id='alertBanner'; bar.style.cssText='position:absolute;top:calc(env(safe-area-inset-top) + 60px);left:12px;right:12px;z-index:5000;display:flex;flex-direction:column;gap:8px;'; document.body.appendChild(bar); }
+  const el=document.createElement('div');
+  el.className='alert-card '+sevClass(sev);
+  el.style.cssText='box-shadow:0 6px 20px rgba(0,0,0,.5);animation:slidein .3s ease;';
+  el.innerHTML=`<div class="ae">${title}</div><div class="ah">${body}</div>`;
+  el.onclick=()=>el.remove();
+  bar.appendChild(el);
+  setTimeout(()=>el.remove(),12000);
+}
+// inject keyframe once
+(function(){const s=document.createElement('style');s.textContent='@keyframes slidein{from{opacity:0;transform:translateY(-10px);}to{opacity:1;transform:translateY(0);}}';document.head.appendChild(s);})();
+
+// hook into location alert loading: detect NEW ones
+function checkLocationAlerts(){
+  if(!AS.location)return;
+  alerts.forEach(a=>{
+    const id=a.id||a.properties.id;
+    if(id && !seenAlerts[id]){
+      seenAlerts[id]=true;
+      const p=a.properties;
+      fireAlert(p.event, (p.headline||p.areaDesc||'').slice(0,120), p.severity);
+    }
+  });
+  saveSeen();
+}
+
+// trip route monitor: re-check hazards for last planned trip
+async function checkTripAlerts(){
+  if(!AS.trip || !lastTripStops)return;
+  for(const s of lastTripStops){
+    if(!s.wx)continue;
+    const h=hazIcon(s.wx.code,s.wx.pp);
+    const id='trip_'+s.name+'_'+s.wx.code;
+    if(h && !seenAlerts[id]){
+      seenAlerts[id]=true;
+      const [cond]=wmo(s.wx.code);
+      const sev=[95,96,99].includes(s.wx.code)?'severe':'moderate';
+      fireAlert('Trip hazard: '+s.name, cond+' expected near your ETA ('+cvt(s.wx.temp)+'°, '+s.wx.pp+'% rain)', sev);
+    }
+  }
+  saveSeen();
+}
+
+// master poll
+setInterval(()=>{ checkLocationAlerts(); checkTripAlerts(); }, 3*60*1000);
+
+/* ---------- boot ---------- */
+locate();
+setInterval(()=>{if(loc){loadWeather();loadAlerts();if(mapInited)loadRadar();}},5*60*1000);
+</script>
+</body>
+</html>
